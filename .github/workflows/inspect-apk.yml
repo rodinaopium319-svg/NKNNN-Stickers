@@ -1,0 +1,49 @@
+name: inspect-and-export-apk
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download CI APK from release, inspect, split, encode
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p work && cd work
+          gh release download v0.1.0-baseline --repo "$GITHUB_REPOSITORY" --pattern 'app-debug.apk' --clobber
+          echo "=== sha256 ==="; sha256sum app-debug.apk
+          echo "=== size ==="; stat -c%s app-debug.apk
+          echo "=== totals ==="; unzip -l app-debug.apk | tail -2
+          echo "=== groups ==="; unzip -l app-debug.apk | awk '{print $4}' | grep -v '^$' | cut -d/ -f1 | sort | uniq -c | sort -rn | head
+          echo "=== dex ==="; unzip -l app-debug.apk | grep -c 'classes.*\.dex' || true
+          echo "=== lib ABIs ==="; unzip -l app-debug.apk | grep 'lib/' | cut -d/ -f2 | sort | uniq -c || true
+          echo "=== assets count ==="; unzip -l app-debug.apk | grep -c 'assets/' || true
+          echo "=== full listing ==="; unzip -l app-debug.apk
+          echo "=== splitting ==="
+          split -b 2000000 -d -a 2 app-debug.apk apk.part
+          mkdir -p parts
+          for p in apk.part*; do base64 -w0 "$p" > "parts/$p.b64"; done
+          { echo "file: app-debug.apk (CI run 45266201090)"
+            echo "size: $(stat -c%s app-debug.apk)"
+            echo "sha256: $(sha256sum app-debug.apk | cut -d' ' -f1)"
+            echo "reassembly: for each part: base64 -d parts/apk.partNN.b64, then cat in numeric order"
+            echo "parts:"
+            sha256sum apk.part* | sed 's|  apk|  binary-apk|'
+          } > parts/apk-parts-manifest.txt
+          ls parts | wc -l
+      - name: Push parts branch
+        run: |
+          set -euo pipefail
+          git config user.email "actions@github.com"
+          git config user.name "github-actions"
+          git checkout --orphan apk-parts
+          git rm -rf . 2>/dev/null || true
+          mv work/parts parts
+          git add parts
+          git commit -m "CI APK parts (base64) for verification transfer"
+          git push origin apk-parts --force
