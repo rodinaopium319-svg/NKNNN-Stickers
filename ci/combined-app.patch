@@ -1,6 +1,6 @@
-diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=local.properties' /tmp/pristine/Android/app/build.gradle /tmp/wasample/Android/app/build.gradle
---- /tmp/pristine/Android/app/build.gradle	2026-11-23 20:48:17.000000000 +0200
-+++ /tmp/wasample/Android/app/build.gradle	2026-11-23 21:25:55.087356373 +0200
+diff a/Android/app/build.gradle b/Android/app/build.gradle
+--- a/Android/app/build.gradle	2026-11-23 20:48:17.000000000 +0200
++++ b/Android/app/build.gradle	2026-11-23 21:25:55.087356373 +0200
 @@ -111,6 +111,7 @@
  
  
@@ -9,9 +9,9 @@ diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=loc
      implementation fileTree(include: ['*.jar'], dir: 'libs')
      implementation 'androidx.appcompat:appcompat:1.3.1'
      implementation 'com.google.android.material:material:1.4.0'
-diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=local.properties' /tmp/pristine/Android/app/src/main/AndroidManifest.xml /tmp/wasample/Android/app/src/main/AndroidManifest.xml
---- /tmp/pristine/Android/app/src/main/AndroidManifest.xml	2026-11-23 20:45:26.000000000 +0200
-+++ /tmp/wasample/Android/app/src/main/AndroidManifest.xml	2026-11-23 21:24:27.058525251 +0200
+diff a/Android/app/src/main/AndroidManifest.xml b/Android/app/src/main/AndroidManifest.xml
+--- a/Android/app/src/main/AndroidManifest.xml	2026-11-23 20:45:26.000000000 +0200
++++ b/Android/app/src/main/AndroidManifest.xml	2026-11-23 21:24:27.058525251 +0200
 @@ -2,6 +2,9 @@
  <manifest xmlns:android="http://schemas.android.com/apk/res/android"
      xmlns:tools="http://schemas.android.com/tools">
@@ -33,9 +33,9 @@ diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=loc
              android:name=".StickerPackDetailsActivity"
              android:parentActivityName=".StickerPackListActivity"
              tools:ignore="UnusedAttribute">
-diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=local.properties' /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/AnimatedWebpMuxer.java /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/AnimatedWebpMuxer.java
---- /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/AnimatedWebpMuxer.java	1970-01-01 02:00:00.000000000 +0200
-+++ /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/AnimatedWebpMuxer.java	2026-11-23 21:36:42.061521008 +0200
+diff a/Android/app/src/main/java/com/example/samplestickerapp/AnimatedWebpMuxer.java b/Android/app/src/main/java/com/example/samplestickerapp/AnimatedWebpMuxer.java
+--- a/Android/app/src/main/java/com/example/samplestickerapp/AnimatedWebpMuxer.java	1970-01-01 02:00:00.000000000 +0200
++++ b/Android/app/src/main/java/com/example/samplestickerapp/AnimatedWebpMuxer.java	2026-11-23 21:36:42.061521008 +0200
 @@ -0,0 +1,103 @@
 +package com.example.samplestickerapp;
 +
@@ -140,9 +140,9 @@ diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=loc
 +        return (b[off] & 0xff) | ((b[off + 1] & 0xff) << 8) | ((b[off + 2] & 0xff) << 16) | ((b[off + 3] & 0xff) << 24);
 +    }
 +}
-diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=local.properties' /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/BaseActivity.java /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/BaseActivity.java
---- /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/BaseActivity.java	2026-11-23 20:45:26.000000000 +0200
-+++ /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/BaseActivity.java	2026-11-23 21:45:15.461681376 +0200
+diff a/Android/app/src/main/java/com/example/samplestickerapp/BaseActivity.java b/Android/app/src/main/java/com/example/samplestickerapp/BaseActivity.java
+--- a/Android/app/src/main/java/com/example/samplestickerapp/BaseActivity.java	2026-11-23 20:45:26.000000000 +0200
++++ b/Android/app/src/main/java/com/example/samplestickerapp/BaseActivity.java	2026-11-23 21:45:15.461681376 +0200
 @@ -24,6 +24,23 @@
          return true;
      }
@@ -167,9 +167,9 @@ diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=loc
      public static final class MessageDialogFragment extends DialogFragment {
          private static final String ARG_TITLE_ID = "title_id";
          private static final String ARG_MESSAGE = "message";
-diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=local.properties' /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/ImportActivity.java /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/ImportActivity.java
---- /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/ImportActivity.java	1970-01-01 02:00:00.000000000 +0200
-+++ /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/ImportActivity.java	2026-11-23 21:24:23.798497692 +0200
+diff a/Android/app/src/main/java/com/example/samplestickerapp/ImportActivity.java b/Android/app/src/main/java/com/example/samplestickerapp/ImportActivity.java
+--- a/Android/app/src/main/java/com/example/samplestickerapp/ImportActivity.java	1970-01-01 02:00:00.000000000 +0200
++++ b/Android/app/src/main/java/com/example/samplestickerapp/ImportActivity.java	2026-11-23 21:24:23.798497692 +0200
 @@ -0,0 +1,295 @@
 +package com.example.samplestickerapp;
 +
@@ -466,9 +466,9 @@ diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=loc
 +        return s.matches("[A-Za-z0-9_]+") ? s : null;
 +    }
 +}
-diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=local.properties' /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/StickerContentProvider.java /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/StickerContentProvider.java
---- /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/StickerContentProvider.java	2026-11-23 20:45:26.000000000 +0200
-+++ /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/StickerContentProvider.java	2026-11-23 21:24:50.402743507 +0200
+diff a/Android/app/src/main/java/com/example/samplestickerapp/StickerContentProvider.java b/Android/app/src/main/java/com/example/samplestickerapp/StickerContentProvider.java
+--- a/Android/app/src/main/java/com/example/samplestickerapp/StickerContentProvider.java	2026-11-23 20:45:26.000000000 +0200
++++ b/Android/app/src/main/java/com/example/samplestickerapp/StickerContentProvider.java	2026-11-23 21:24:50.402743507 +0200
 @@ -74,7 +74,7 @@
  
      private static final int STICKER_PACK_TRAY_ICON_CODE = 5;
@@ -528,9 +528,9 @@ diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=loc
          try {
              return am.openFd(identifier + "/" + fileName);
          } catch (IOException e) {
-diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=local.properties' /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/StickerConverter.java /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/StickerConverter.java
---- /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/StickerConverter.java	1970-01-01 02:00:00.000000000 +0200
-+++ /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/StickerConverter.java	2026-11-23 21:32:21.779019490 +0200
+diff a/Android/app/src/main/java/com/example/samplestickerapp/StickerConverter.java b/Android/app/src/main/java/com/example/samplestickerapp/StickerConverter.java
+--- a/Android/app/src/main/java/com/example/samplestickerapp/StickerConverter.java	1970-01-01 02:00:00.000000000 +0200
++++ b/Android/app/src/main/java/com/example/samplestickerapp/StickerConverter.java	2026-11-23 21:32:21.779019490 +0200
 @@ -0,0 +1,106 @@
 +package com.example.samplestickerapp;
 +
@@ -638,9 +638,9 @@ diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=loc
 +        return out;
 +    }
 +}
-diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=local.properties' /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/StickerPackListActivity.java /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/StickerPackListActivity.java
---- /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/StickerPackListActivity.java	2026-11-23 20:45:26.000000000 +0200
-+++ /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/StickerPackListActivity.java	2026-11-23 21:25:00.358837158 +0200
+diff a/Android/app/src/main/java/com/example/samplestickerapp/StickerPackListActivity.java b/Android/app/src/main/java/com/example/samplestickerapp/StickerPackListActivity.java
+--- a/Android/app/src/main/java/com/example/samplestickerapp/StickerPackListActivity.java	2026-11-23 20:45:26.000000000 +0200
++++ b/Android/app/src/main/java/com/example/samplestickerapp/StickerPackListActivity.java	2026-11-23 21:25:00.358837158 +0200
 @@ -34,6 +34,8 @@
      protected void onCreate(Bundle savedInstanceState) {
          super.onCreate(savedInstanceState);
@@ -668,9 +668,9 @@ diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=loc
          whiteListCheckAsyncTask = new WhiteListCheckAsyncTask(this);
          whiteListCheckAsyncTask.execute(stickerPackList.toArray(new StickerPack[0]));
      }
-diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=local.properties' /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/TelegramApi.java /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/TelegramApi.java
---- /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/TelegramApi.java	1970-01-01 02:00:00.000000000 +0200
-+++ /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/TelegramApi.java	2026-11-23 21:23:22.881927477 +0200
+diff a/Android/app/src/main/java/com/example/samplestickerapp/TelegramApi.java b/Android/app/src/main/java/com/example/samplestickerapp/TelegramApi.java
+--- a/Android/app/src/main/java/com/example/samplestickerapp/TelegramApi.java	1970-01-01 02:00:00.000000000 +0200
++++ b/Android/app/src/main/java/com/example/samplestickerapp/TelegramApi.java	2026-11-23 21:23:22.881927477 +0200
 @@ -0,0 +1,58 @@
 +package com.example.samplestickerapp;
 +
@@ -730,9 +730,9 @@ diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=loc
 +        out.close(); in.close(); c.disconnect();
 +    }
 +}
-diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=local.properties' /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/TgsConverter.java /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/TgsConverter.java
---- /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/TgsConverter.java	1970-01-01 02:00:00.000000000 +0200
-+++ /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/TgsConverter.java	2026-11-23 21:24:23.858498257 +0200
+diff a/Android/app/src/main/java/com/example/samplestickerapp/TgsConverter.java b/Android/app/src/main/java/com/example/samplestickerapp/TgsConverter.java
+--- a/Android/app/src/main/java/com/example/samplestickerapp/TgsConverter.java	1970-01-01 02:00:00.000000000 +0200
++++ b/Android/app/src/main/java/com/example/samplestickerapp/TgsConverter.java	2026-11-23 21:24:23.858498257 +0200
 @@ -0,0 +1,105 @@
 +package com.example.samplestickerapp;
 +
@@ -839,9 +839,9 @@ diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=loc
 +        return out.toString("UTF-8");
 +    }
 +}
-diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=local.properties' /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/TokenStore.java /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/TokenStore.java
---- /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/TokenStore.java	1970-01-01 02:00:00.000000000 +0200
-+++ /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/TokenStore.java	2026-11-23 21:23:22.989928507 +0200
+diff a/Android/app/src/main/java/com/example/samplestickerapp/TokenStore.java b/Android/app/src/main/java/com/example/samplestickerapp/TokenStore.java
+--- a/Android/app/src/main/java/com/example/samplestickerapp/TokenStore.java	1970-01-01 02:00:00.000000000 +0200
++++ b/Android/app/src/main/java/com/example/samplestickerapp/TokenStore.java	2026-11-23 21:23:22.989928507 +0200
 @@ -0,0 +1,90 @@
 +package com.example.samplestickerapp;
 +
@@ -933,9 +933,9 @@ diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=loc
 +        return ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
 +    }
 +}
-diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=local.properties' /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/WebmDecoder.java /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/WebmDecoder.java
---- /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/WebmDecoder.java	1970-01-01 02:00:00.000000000 +0200
-+++ /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/WebmDecoder.java	2026-11-23 21:41:50.271707939 +0200
+diff a/Android/app/src/main/java/com/example/samplestickerapp/WebmDecoder.java b/Android/app/src/main/java/com/example/samplestickerapp/WebmDecoder.java
+--- a/Android/app/src/main/java/com/example/samplestickerapp/WebmDecoder.java	1970-01-01 02:00:00.000000000 +0200
++++ b/Android/app/src/main/java/com/example/samplestickerapp/WebmDecoder.java	2026-11-23 21:41:50.271707939 +0200
 @@ -0,0 +1,204 @@
 +package com.example.samplestickerapp;
 +
@@ -1141,9 +1141,9 @@ diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=loc
 +        return Bitmap.createBitmap(argb, w, h, Bitmap.Config.ARGB_8888);
 +    }
 +}
-diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=local.properties' /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/WebmDemuxer.java /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/WebmDemuxer.java
---- /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/WebmDemuxer.java	1970-01-01 02:00:00.000000000 +0200
-+++ /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/WebmDemuxer.java	2026-11-23 21:50:14.060615885 +0200
+diff a/Android/app/src/main/java/com/example/samplestickerapp/WebmDemuxer.java b/Android/app/src/main/java/com/example/samplestickerapp/WebmDemuxer.java
+--- a/Android/app/src/main/java/com/example/samplestickerapp/WebmDemuxer.java	1970-01-01 02:00:00.000000000 +0200
++++ b/Android/app/src/main/java/com/example/samplestickerapp/WebmDemuxer.java	2026-11-23 21:50:14.060615885 +0200
 @@ -0,0 +1,296 @@
 +package com.example.samplestickerapp;
 +
@@ -1441,9 +1441,9 @@ diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=loc
 +        return b;
 +    }
 +}
-diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=local.properties' /tmp/pristine/Android/app/src/main/res/layout/activity_import.xml /tmp/wasample/Android/app/src/main/res/layout/activity_import.xml
---- /tmp/pristine/Android/app/src/main/res/layout/activity_import.xml	1970-01-01 02:00:00.000000000 +0200
-+++ /tmp/wasample/Android/app/src/main/res/layout/activity_import.xml	2026-11-23 21:50:03.244510138 +0200
+diff a/Android/app/src/main/res/layout/activity_import.xml b/Android/app/src/main/res/layout/activity_import.xml
+--- a/Android/app/src/main/res/layout/activity_import.xml	1970-01-01 02:00:00.000000000 +0200
++++ b/Android/app/src/main/res/layout/activity_import.xml	2026-11-23 21:50:03.244510138 +0200
 @@ -0,0 +1,81 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
@@ -1526,9 +1526,9 @@ diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=loc
 +            android:textIsSelectable="true" />
 +    </LinearLayout>
 +</ScrollView>
-diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=local.properties' /tmp/pristine/Android/app/src/main/res/layout/activity_sticker_pack_list.xml /tmp/wasample/Android/app/src/main/res/layout/activity_sticker_pack_list.xml
---- /tmp/pristine/Android/app/src/main/res/layout/activity_sticker_pack_list.xml	2026-11-23 20:45:26.000000000 +0200
-+++ /tmp/wasample/Android/app/src/main/res/layout/activity_sticker_pack_list.xml	2026-11-23 22:09:02.831779845 +0200
+diff a/Android/app/src/main/res/layout/activity_sticker_pack_list.xml b/Android/app/src/main/res/layout/activity_sticker_pack_list.xml
+--- a/Android/app/src/main/res/layout/activity_sticker_pack_list.xml	2026-11-23 20:45:26.000000000 +0200
++++ b/Android/app/src/main/res/layout/activity_sticker_pack_list.xml	2026-11-23 22:09:02.831779845 +0200
 @@ -1,11 +1,27 @@
  <?xml version="1.0" encoding="utf-8"?>
 -<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -1565,9 +1565,9 @@ diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=loc
 -</FrameLayout>
 +    </FrameLayout>
 +</LinearLayout>
-diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=local.properties' /tmp/pristine/Android/app/src/main/res/values/strings.xml /tmp/wasample/Android/app/src/main/res/values/strings.xml
---- /tmp/pristine/Android/app/src/main/res/values/strings.xml	2026-11-23 20:46:02.000000000 +0200
-+++ /tmp/wasample/Android/app/src/main/res/values/strings.xml	2026-11-23 21:24:44.722689776 +0200
+diff a/Android/app/src/main/res/values/strings.xml b/Android/app/src/main/res/values/strings.xml
+--- a/Android/app/src/main/res/values/strings.xml	2026-11-23 20:46:02.000000000 +0200
++++ b/Android/app/src/main/res/values/strings.xml	2026-11-23 21:24:44.722689776 +0200
 @@ -42,4 +42,25 @@
      <string name="sticker_pack_animation_indicator" tools:ignore="MissingTranslation">Animated sticker pack</string>
      <!-- text we display at the end of sticker pack details page showing that users can tap sticker to see bigger version -->
