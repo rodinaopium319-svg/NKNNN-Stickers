@@ -1,0 +1,1596 @@
+diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=local.properties' /tmp/pristine/Android/app/build.gradle /tmp/wasample/Android/app/build.gradle
+--- /tmp/pristine/Android/app/build.gradle	2026-11-23 20:48:17.000000000 +0200
++++ /tmp/wasample/Android/app/build.gradle	2026-11-23 21:25:55.087356373 +0200
+@@ -111,6 +111,7 @@
+ 
+ 
+ dependencies {
++    implementation 'com.airbnb.android:lottie:5.2.0'
+     implementation fileTree(include: ['*.jar'], dir: 'libs')
+     implementation 'androidx.appcompat:appcompat:1.3.1'
+     implementation 'com.google.android.material:material:1.4.0'
+diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=local.properties' /tmp/pristine/Android/app/src/main/AndroidManifest.xml /tmp/wasample/Android/app/src/main/AndroidManifest.xml
+--- /tmp/pristine/Android/app/src/main/AndroidManifest.xml	2026-11-23 20:45:26.000000000 +0200
++++ /tmp/wasample/Android/app/src/main/AndroidManifest.xml	2026-11-23 21:24:27.058525251 +0200
+@@ -2,6 +2,9 @@
+ <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+     xmlns:tools="http://schemas.android.com/tools">
+ 
++    <uses-permission android:name="android.permission.INTERNET" />
++    <uses-sdk tools:overrideLibrary="com.airbnb.lottie" />
++
+     <application
+         android:name=".StickerApplication"
+         android:allowBackup="false"
+@@ -20,6 +23,10 @@
+         </activity>
+         <activity android:name=".StickerPackListActivity" />
+         <activity
++            android:name=".ImportActivity"
++            android:label="@string/import_title"
++            android:parentActivityName=".StickerPackListActivity" />
++        <activity
+             android:name=".StickerPackDetailsActivity"
+             android:parentActivityName=".StickerPackListActivity"
+             tools:ignore="UnusedAttribute">
+diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=local.properties' /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/AnimatedWebpMuxer.java /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/AnimatedWebpMuxer.java
+--- /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/AnimatedWebpMuxer.java	1970-01-01 02:00:00.000000000 +0200
++++ /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/AnimatedWebpMuxer.java	2026-11-23 21:36:42.061521008 +0200
+@@ -0,0 +1,103 @@
++package com.example.samplestickerapp;
++
++import java.io.ByteArrayOutputStream;
++import java.util.List;
++
++/**
++ * Pure-Java animated WebP muxer: wraps per-frame single-image WebP bitstreams
++ * (produced by Bitmap.compress) into an ANIM/ANMF RIFF container.
++ * All frames are full-canvas (512x512) at offset 0,0.
++ */
++public class AnimatedWebpMuxer {
++
++    public static byte[] mux(List<byte[]> frameWebps, List<Integer> durationsMs, int width, int height) throws Exception {
++        ByteArrayOutputStream body = new ByteArrayOutputStream();
++        body.write(new byte[]{'W', 'E', 'B', 'P'});
++
++        boolean hasAlpha = false;
++        for (byte[] f : frameWebps) {
++            // ALPH chunk covers lossy+alpha; VP8L (lossless) embeds alpha internally.
++            if (findChunk(f, "ALPH") != null || findChunk(f, "VP8L") != null) { hasAlpha = true; break; }
++        }
++
++        // VP8X: extended format, animation flag (+alpha if present)
++        int flags = 0x02 | (hasAlpha ? 0x10 : 0x00);
++        byte[] vp8x = new byte[10];
++        vp8x[0] = (byte) flags;
++        put3le(vp8x, 4, width - 1);
++        put3le(vp8x, 7, height - 1);
++        writeChunk(body, "VP8X", vp8x);
++
++        // ANIM: background color (ARGB=transparent), loop count 0 = forever
++        writeChunk(body, "ANIM", new byte[]{0, 0, 0, 0, 0, 0});
++
++        for (int i = 0; i < frameWebps.size(); i++) {
++            byte[] f = frameWebps.get(i);
++            byte[] alph = findChunk(f, "ALPH");
++            byte[] img = findChunk(f, "VP8 ");
++            boolean lossless = false;
++            if (img == null) { img = findChunk(f, "VP8L"); lossless = img != null; }
++            if (img == null) throw new IllegalStateException("frame has no VP8/VP8L chunk");
++
++            ByteArrayOutputStream anmf = new ByteArrayOutputStream();
++            byte[] hdr = new byte[16];
++            // x,y offsets (/2) = 0
++            put3le(hdr, 6, width - 1);
++            put3le(hdr, 9, height - 1);
++            put3le(hdr, 12, Math.max(1, durationsMs.get(i)));
++            hdr[15] = 2; // blending method = no blending: full-canvas frames replace, preventing trails
++            anmf.write(hdr, 0, 16);
++            if (alph != null) writeChunk(anmf, "ALPH", alph);
++            writeChunk(anmf, lossless ? "VP8L" : "VP8 ", img);
++            writeChunk(body, "ANMF", anmf.toByteArray());
++        }
++
++        byte[] bodyBytes = body.toByteArray();
++        ByteArrayOutputStream out = new ByteArrayOutputStream();
++        out.write(new byte[]{'R', 'I', 'F', 'F'});
++        write4le(out, bodyBytes.length);
++        out.write(bodyBytes, 0, bodyBytes.length);
++        return out.toByteArray();
++    }
++
++    /** Returns chunk payload bytes or null. */
++    private static byte[] findChunk(byte[] webp, String fourcc) {
++        if (webp.length < 12) return null;
++        int pos = 12; // skip RIFF size WEBP
++        while (pos + 8 <= webp.length) {
++            String cc = new String(webp, pos, 4);
++            int size = read4le(webp, pos + 4);
++            if (cc.equals(fourcc)) {
++                byte[] data = new byte[size];
++                System.arraycopy(webp, pos + 8, data, 0, size);
++                return data;
++            }
++            pos += 8 + size + (size & 1);
++        }
++        return null;
++    }
++
++    private static void writeChunk(ByteArrayOutputStream out, String fourcc, byte[] data) throws Exception {
++        out.write(fourcc.getBytes("ASCII"));
++        write4le(out, data.length);
++        out.write(data, 0, data.length);
++        if ((data.length & 1) == 1) out.write(0);
++    }
++
++    private static void put3le(byte[] b, int off, int v) {
++        b[off] = (byte) (v & 0xff);
++        b[off + 1] = (byte) ((v >> 8) & 0xff);
++        b[off + 2] = (byte) ((v >> 16) & 0xff);
++    }
++
++    private static void write4le(ByteArrayOutputStream out, int v) {
++        out.write(v & 0xff);
++        out.write((v >> 8) & 0xff);
++        out.write((v >> 16) & 0xff);
++        out.write((v >> 24) & 0xff);
++    }
++
++    private static int read4le(byte[] b, int off) {
++        return (b[off] & 0xff) | ((b[off + 1] & 0xff) << 8) | ((b[off + 2] & 0xff) << 16) | ((b[off + 3] & 0xff) << 24);
++    }
++}
+diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=local.properties' /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/BaseActivity.java /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/BaseActivity.java
+--- /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/BaseActivity.java	2026-11-23 20:45:26.000000000 +0200
++++ /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/BaseActivity.java	2026-11-23 21:45:15.461681376 +0200
+@@ -24,6 +24,23 @@
+         return true;
+     }
+ 
++    @Override
++    public boolean onCreateOptionsMenu(android.view.Menu menu) {
++        // Import entry reachable from every screen, even when single-pack routing
++        // skips the pack list.
++        menu.add(0, 1001, 0, getString(R.string.open_import));
++        return super.onCreateOptionsMenu(menu);
++    }
++
++    @Override
++    public boolean onOptionsItemSelected(@NonNull android.view.MenuItem item) {
++        if (item.getItemId() == 1001) {
++            startActivity(new android.content.Intent(this, ImportActivity.class));
++            return true;
++        }
++        return super.onOptionsItemSelected(item);
++    }
++
+     public static final class MessageDialogFragment extends DialogFragment {
+         private static final String ARG_TITLE_ID = "title_id";
+         private static final String ARG_MESSAGE = "message";
+diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=local.properties' /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/ImportActivity.java /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/ImportActivity.java
+--- /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/ImportActivity.java	1970-01-01 02:00:00.000000000 +0200
++++ /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/ImportActivity.java	2026-11-23 21:24:23.798497692 +0200
+@@ -0,0 +1,295 @@
++package com.example.samplestickerapp;
++
++import android.graphics.Bitmap;
++import android.os.Bundle;
++import android.os.Handler;
++import android.os.Looper;
++import android.view.View;
++import android.widget.Button;
++import android.widget.EditText;
++import android.widget.ProgressBar;
++import android.widget.TextView;
++
++import org.json.JSONArray;
++import org.json.JSONObject;
++
++import java.io.File;
++import java.io.FileOutputStream;
++import java.io.FileWriter;
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * Self-service Telegram import: paste bot token, Connect (getMe), paste a
++ * t.me/addstickers/<name> link, downloads every sticker, converts to
++ * WhatsApp-spec WebP (animated and static), splits into <=30-sticker packs,
++ * and registers them with the sticker provider.
++ */
++public class ImportActivity extends BaseActivity {
++    private static final int MAX_PER_PACK = 30;
++
++    private EditText tokenInput, linkInput;
++    private TextView tokenStatus, importStatus;
++    private Button connectButton, importButton;
++    private ProgressBar progressBar;
++    private final Handler ui = new Handler(Looper.getMainLooper());
++    private volatile boolean importing;
++
++    @Override
++    protected void onCreate(Bundle savedInstanceState) {
++        super.onCreate(savedInstanceState);
++        setContentView(R.layout.activity_import);
++        if (getSupportActionBar() != null) getSupportActionBar().setTitle(R.string.import_title);
++        tokenInput = findViewById(R.id.token_input);
++        linkInput = findViewById(R.id.link_input);
++        tokenStatus = findViewById(R.id.token_status);
++        importStatus = findViewById(R.id.import_status);
++        connectButton = findViewById(R.id.connect_button);
++        importButton = findViewById(R.id.import_button);
++        progressBar = findViewById(R.id.import_progress);
++
++        String saved = TokenStore.get(this);
++        if (saved != null) {
++            tokenInput.setText(saved);
++            tokenStatus.setText(R.string.import_token_saved);
++        }
++
++        connectButton.setOnClickListener(v -> doConnect());
++        importButton.setOnClickListener(v -> doImport());
++    }
++
++    private void doConnect() {
++        final String token = tokenInput.getText().toString().trim();
++        if (token.isEmpty()) { tokenStatus.setText(R.string.import_token_empty); return; }
++        connectButton.setEnabled(false);
++        tokenStatus.setText(R.string.import_connecting);
++        new Thread(() -> {
++            try {
++                String botUser = new TelegramApi(token).getMe();
++                TokenStore.save(ImportActivity.this, token);
++                ui.post(() -> {
++                    connectButton.setEnabled(true);
++                    tokenStatus.setText(getString(R.string.import_connected, botUser));
++                });
++            } catch (Exception e) {
++                ui.post(() -> {
++                    connectButton.setEnabled(true);
++                    tokenStatus.setText(getString(R.string.import_connect_failed, e.getMessage()));
++                });
++            }
++        }).start();
++    }
++
++    private void doImport() {
++        if (importing) return;
++        final String token = TokenStore.get(this);
++        if (token == null || token.isEmpty()) { importStatus.setText(R.string.import_need_token); return; }
++        String shortName = parseShortName(linkInput.getText().toString().trim());
++        if (shortName == null) { importStatus.setText(R.string.import_bad_link); return; }
++
++        importing = true;
++        importButton.setEnabled(false);
++        progressBar.setVisibility(View.VISIBLE);
++        progressBar.setProgress(0);
++        final String sn = shortName;
++        new Thread(() -> runImport(token, sn)).start();
++    }
++
++    private void runImport(String token, String shortName) {
++        StringBuilder log = new StringBuilder();
++        try {
++            TelegramApi api = new TelegramApi(token);
++            logStatus(log, getString(R.string.import_fetching_set, shortName));
++            JSONArray stickers = api.getStickerSet(shortName);
++            int total = stickers.length();
++            if (total == 0) throw new IllegalStateException("set is empty");
++            logStatus(log, getString(R.string.import_found, total));
++
++            String baseId = "imp_" + shortName.replaceAll("[^A-Za-z0-9_]", "_");
++            File cacheDir = new File(getCacheDir(), "tgdl");
++            //noinspection ResultOfMethodCallIgnored
++            cacheDir.mkdirs();
++
++            List<JSONObject> metas = new ArrayList<>();
++            List<File> files = new ArrayList<>();
++            for (int i = 0; i < total; i++) {
++                JSONObject s = stickers.getJSONObject(i);
++                metas.add(s);
++                File tmp = new File(cacheDir, "st" + i);
++                String path = api.getFilePath(s.getString("file_id"));
++                api.downloadFile(path, tmp);
++                files.add(tmp);
++                setProgress(i + 1, total * 2); // download is first half of progress
++                logStatus(log, getString(R.string.import_dl_progress, i + 1, total));
++            }
++
++            // Convert everything.
++            List<byte[]> converted = new ArrayList<>();
++            List<Boolean> animatedFlags = new ArrayList<>();
++            List<String> emojis = new ArrayList<>();
++            Bitmap firstFrameForTray = null;
++            for (int i = 0; i < total; i++) {
++                JSONObject s = metas.get(i);
++                boolean isVideo = s.optBoolean("is_video", false);
++                boolean isAnimated = s.optBoolean("is_animated", false);
++                String emoji = s.optString("emoji", "\u2b50");
++                byte[] out;
++                if (isVideo) {
++                    if (android.os.Build.VERSION.SDK_INT < 24) {
++                        throw new UnsupportedOperationException("animated (video) stickers need Android 7.0+ on this device");
++                    }
++                    if (i == 0) {
++                        WebmDecoder.Result rr = WebmDecoder.decode(files.get(i), 1);
++                        if (!rr.frames.isEmpty()) firstFrameForTray = rr.frames.get(0);
++                    }
++                    out = StickerConverter.convertWebm(files.get(i));
++                } else if (isAnimated) {
++                    if (i == 0) firstFrameForTray = TgsConverter.renderFirstFrame(files.get(i));
++                    out = TgsConverter.convertTgs(files.get(i));
++                } else {
++                    Bitmap src = android.graphics.BitmapFactory.decodeFile(files.get(i).getAbsolutePath());
++                    if (i == 0) firstFrameForTray = src;
++                    out = StickerConverter.convertStatic(files.get(i));
++                }
++                converted.add(out);
++                animatedFlags.add(isVideo || isAnimated);
++                emojis.add(emoji);
++                //noinspection ResultOfMethodCallIgnored
++                files.get(i).delete();
++                setProgress(total + i + 1, total * 2);
++                logStatus(log, getString(R.string.import_cv_progress, i + 1, total));
++            }
++
++            // Split into <=30 packs, write files + contents.json, merge registry.
++            int packCount = (total + MAX_PER_PACK - 1) / MAX_PER_PACK;
++            File importedRoot = new File(getFilesDir(), "imported");
++            // Remove previous import of the same set (re-import = replace).
++            for (int p = 1; p <= 99; p++) {
++                File old = new File(importedRoot, baseId + "_" + p);
++                if (old.exists()) deleteRecursive(old); else break;
++            }
++            List<String> newPackIds = new ArrayList<>();
++            for (int p = 0; p < packCount; p++) {
++                String packId = baseId + "_" + (p + 1);
++                newPackIds.add(packId);
++                File dir = new File(importedRoot, packId);
++                //noinspection ResultOfMethodCallIgnored
++                dir.mkdirs();
++                int from = p * MAX_PER_PACK;
++                int to = Math.min(total, from + MAX_PER_PACK);
++                JSONArray arr = new JSONArray();
++                for (int i = from; i < to; i++) {
++                    String fname = String.format("%03d.webp", (i - from) + 1);
++                    FileOutputStream fos = new FileOutputStream(new File(dir, fname));
++                    fos.write(converted.get(i));
++                    fos.close();
++                    JSONObject st = new JSONObject();
++                    st.put("image_file", fname);
++                    st.put("emojis", new JSONArray().put(emojis.get(i)));
++                    arr.put(st);
++                }
++                // tray: 96x96 png from first frame of the set
++                Bitmap traySrc = firstFrameForTray != null ? firstFrameForTray
++                        : android.graphics.BitmapFactory.decodeFile(new File(dir, "001.webp").getAbsolutePath());
++                Bitmap tray = Bitmap.createScaledBitmap(StickerConverter.frame512(traySrc), 96, 96, true);
++                FileOutputStream tfos = new FileOutputStream(new File(dir, "tray.png"));
++                tray.compress(Bitmap.CompressFormat.PNG, 100, tfos);
++                tfos.close();
++
++                JSONObject pack = new JSONObject();
++                pack.put("identifier", packId);
++                pack.put("name", shortName + (packCount > 1 ? " (" + (p + 1) + "/" + packCount + ")" : ""));
++                pack.put("publisher", "Telegram import");
++                pack.put("tray_image_file", "tray.png");
++                pack.put("image_data_version", "1");
++                pack.put("avoid_cache", true);
++                boolean anyAnim = false;
++                for (int i = from; i < to; i++) if (animatedFlags.get(i)) { anyAnim = true; break; }
++                pack.put("animated_sticker_pack", anyAnim);
++                pack.put("stickers", arr);
++
++                FileWriter fw = new FileWriter(new File(dir, "pack.json"));
++                fw.write(pack.toString());
++                fw.close();
++            }
++            writeImportedRegistry(importedRoot, baseId);
++
++            StickerContentProvider.invalidate();
++            getContentResolver().notifyChange(StickerContentProvider.AUTHORITY_URI, null);
++
++            final int tc = total, pc = packCount;
++            ui.post(() -> {
++                importing = false;
++                importButton.setEnabled(true);
++                progressBar.setVisibility(View.GONE);
++                importStatus.setText(getString(R.string.import_done, tc, pc));
++            });
++        } catch (final Exception e) {
++            ui.post(() -> {
++                importing = false;
++                importButton.setEnabled(true);
++                progressBar.setVisibility(View.GONE);
++                importStatus.setText(getString(R.string.import_failed, String.valueOf(e.getMessage())));
++            });
++        }
++    }
++
++    /** Rebuilds imported/contents.json from every imported pack dir. */
++    private void writeImportedRegistry(File importedRoot, String ignore) throws Exception {
++        JSONObject root = new JSONObject();
++        JSONArray packs = new JSONArray();
++        File[] dirs = importedRoot.listFiles();
++        if (dirs != null) {
++            java.util.Arrays.sort(dirs, (a, b) -> a.getName().compareTo(b.getName()));
++            for (File d : dirs) {
++                File pj = new File(d, "pack.json");
++                if (d.isDirectory() && pj.exists()) {
++                    byte[] b = new byte[(int) pj.length()];
++                    java.io.FileInputStream fis = new java.io.FileInputStream(pj);
++                    int off = 0, n;
++                    while (off < b.length && (n = fis.read(b, off, b.length - off)) > 0) off += n;
++                    fis.close();
++                    packs.put(new JSONObject(new String(b, "UTF-8")));
++                }
++            }
++        }
++        root.put("sticker_packs", packs);
++        FileWriter fw = new FileWriter(new File(importedRoot, "contents.json"));
++        fw.write(root.toString());
++        fw.close();
++    }
++
++    private static void deleteRecursive(File f) {
++        File[] kids = f.listFiles();
++        if (kids != null) for (File k : kids) deleteRecursive(k);
++        //noinspection ResultOfMethodCallIgnored
++        f.delete();
++    }
++
++    private void setProgress(int done, int total) {
++        ui.post(() -> {
++            progressBar.setMax(total);
++            progressBar.setProgress(done);
++        });
++    }
++
++    private void logStatus(StringBuilder sb, String line) {
++        sb.append(line).append('\n');
++        final String t = sb.toString();
++        ui.post(() -> importStatus.setText(t));
++    }
++
++    static String parseShortName(String input) {
++        if (input == null || input.isEmpty()) return null;
++        String s = input.trim();
++        int idx = s.indexOf("addstickers/");
++        if (idx >= 0) {
++            s = s.substring(idx + "addstickers/".length());
++        } else if (s.contains("/") || s.contains(":")) {
++            return null;
++        }
++        int q = s.indexOf('?');
++        if (q >= 0) s = s.substring(0, q);
++        return s.matches("[A-Za-z0-9_]+") ? s : null;
++    }
++}
+diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=local.properties' /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/StickerContentProvider.java /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/StickerContentProvider.java
+--- /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/StickerContentProvider.java	2026-11-23 20:45:26.000000000 +0200
++++ /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/StickerContentProvider.java	2026-11-23 21:24:50.402743507 +0200
+@@ -74,7 +74,7 @@
+ 
+     private static final int STICKER_PACK_TRAY_ICON_CODE = 5;
+ 
+-    private List<StickerPack> stickerPackList;
++    private static volatile List<StickerPack> stickerPackList;
+ 
+     @Override
+     public boolean onCreate() {
+@@ -147,12 +147,28 @@
+         }
+     }
+ 
++    /** Drops the cached pack list so a fresh import becomes visible. */
++    static synchronized void invalidate() {
++        stickerPackList = null;
++    }
++
+     private synchronized void readContentFile(@NonNull Context context) {
++        List<StickerPack> merged = new ArrayList<>();
+         try (InputStream contentsInputStream = context.getAssets().open(CONTENT_FILE_NAME)) {
+-            stickerPackList = ContentFileParser.parseStickerPacks(contentsInputStream);
++            merged.addAll(ContentFileParser.parseStickerPacks(contentsInputStream));
+         } catch (IOException | IllegalStateException e) {
+             throw new RuntimeException(CONTENT_FILE_NAME + " file has some issues: " + e.getMessage(), e);
+         }
++        // Imported packs live in internal storage: filesDir/imported/contents.json
++        java.io.File imported = new java.io.File(context.getFilesDir(), "imported/" + CONTENT_FILE_NAME);
++        if (imported.exists()) {
++            try (InputStream in = new java.io.FileInputStream(imported)) {
++                merged.addAll(ContentFileParser.parseStickerPacks(in));
++            } catch (IOException | IllegalStateException e) {
++                Log.e("StickerContentProvider", "imported contents.json issue: " + e.getMessage());
++            }
++        }
++        stickerPackList = merged;
+     }
+ 
+     private List<StickerPack> getStickerPackList() {
+@@ -262,6 +278,19 @@
+     }
+ 
+     private AssetFileDescriptor fetchFile(@NonNull Uri uri, @NonNull AssetManager am, @NonNull String fileName, @NonNull String identifier) {
++        // Imported packs are served from internal storage first.
++        java.io.File local = new java.io.File(Objects.requireNonNull(getContext()).getFilesDir(),
++                "imported/" + identifier + "/" + fileName);
++        if (local.exists()) {
++            try {
++                android.os.ParcelFileDescriptor pfd = android.os.ParcelFileDescriptor.open(
++                        local, android.os.ParcelFileDescriptor.MODE_READ_ONLY);
++                return new AssetFileDescriptor(pfd, 0, local.length());
++            } catch (IOException e) {
++                Log.e("StickerContentProvider", "IOException opening imported file, uri:" + uri, e);
++                return null;
++            }
++        }
+         try {
+             return am.openFd(identifier + "/" + fileName);
+         } catch (IOException e) {
+diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=local.properties' /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/StickerConverter.java /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/StickerConverter.java
+--- /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/StickerConverter.java	1970-01-01 02:00:00.000000000 +0200
++++ /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/StickerConverter.java	2026-11-23 21:32:21.779019490 +0200
+@@ -0,0 +1,106 @@
++package com.example.samplestickerapp;
++
++import android.graphics.Bitmap;
++import android.graphics.BitmapFactory;
++import android.graphics.Canvas;
++import android.os.Build;
++
++import java.io.ByteArrayOutputStream;
++import java.io.File;
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * Converts Telegram sticker files into WhatsApp-spec WebP:
++ * 512x512 canvas, transparent padding, <= 500_000 bytes per sticker.
++ * Static: any decodable image. Animated: webm via WebmDecoder + AnimatedWebpMuxer.
++ */
++public class StickerConverter {
++    public static final int CANVAS = 512;
++    public static final int MAX_BYTES = 500_000; // animated limit (WhatsApp: 500KB)
++    public static final int MAX_STATIC_BYTES = 100 * 1024; // static limit (WhatsApp: 100KB)
++
++    public static byte[] convertStatic(File in) throws Exception {
++        Bitmap src = BitmapFactory.decodeFile(in.getAbsolutePath());
++        if (src == null) throw new IllegalArgumentException("cannot decode image");
++        Bitmap framed = frame512(src);
++        return compressLadder(framed);
++    }
++
++    public static byte[] convertWebm(File in) throws Exception {
++        WebmDecoder.Result r = WebmDecoder.decode(in, 120);
++        if (r.frames.isEmpty()) throw new IllegalStateException("no frames decoded");
++        List<Bitmap> frames = r.frames;
++        List<Integer> durs = r.durationsMs;
++        // If too many frames, drop every second one and double durations (repeat as needed).
++        while (frames.size() > 60) {
++            frames = every2nd(frames);
++            durs = doubleDurs(durs);
++        }
++        List<Bitmap> framed = new ArrayList<>();
++        for (Bitmap b : frames) framed.add(frame512(b));
++        int[] qualities = {80, 60, 40, 25, 15};
++        byte[] last = null;
++        for (int q : qualities) {
++            List<byte[]> webps = new ArrayList<>();
++            for (Bitmap b : framed) webps.add(compress(b, q));
++            byte[] muxed = AnimatedWebpMuxer.mux(webps, durs, CANVAS, CANVAS);
++            last = muxed;
++            if (muxed.length <= MAX_BYTES) return muxed;
++        }
++        // Last resort: halve frames once more and retry lowest quality.
++        if (framed.size() > 2) {
++            List<Bitmap> half = every2nd(framed);
++            List<Integer> dd = doubleDurs(durs);
++            List<byte[]> webps = new ArrayList<>();
++            for (Bitmap b : half) webps.add(compress(b, 15));
++            byte[] muxed = AnimatedWebpMuxer.mux(webps, dd, CANVAS, CANVAS);
++            if (muxed.length <= MAX_BYTES) return muxed;
++            last = muxed;
++        }
++        throw new IllegalStateException("cannot fit animated sticker under 500KB (best: " + (last == null ? -1 : last.length) + " bytes)");
++    }
++
++    /** Scale to fit 512x512 preserving aspect, center on transparent canvas. */
++    public static Bitmap frame512(Bitmap src) {
++        int w = src.getWidth(), h = src.getHeight();
++        float scale = Math.min((float) CANVAS / w, (float) CANVAS / h);
++        int nw = Math.max(1, Math.round(w * scale)), nh = Math.max(1, Math.round(h * scale));
++        Bitmap scaled = Bitmap.createScaledBitmap(src, nw, nh, true);
++        Bitmap out = Bitmap.createBitmap(CANVAS, CANVAS, Bitmap.Config.ARGB_8888);
++        Canvas c = new Canvas(out);
++        c.drawBitmap(scaled, (CANVAS - nw) / 2f, (CANVAS - nh) / 2f, null);
++        return out;
++    }
++
++    public static byte[] compressLadder(Bitmap b) {
++        for (int q : new int[]{90, 75, 60, 45, 30}) {
++            byte[] d = compress(b, q);
++            if (d.length <= MAX_STATIC_BYTES) return d;
++        }
++        return compress(b, 20);
++    }
++
++    @SuppressWarnings("deprecation")
++    public static byte[] compress(Bitmap b, int quality) {
++        ByteArrayOutputStream out = new ByteArrayOutputStream();
++        if (Build.VERSION.SDK_INT >= 30) b.compress(Bitmap.CompressFormat.WEBP_LOSSY, quality, out);
++        else b.compress(Bitmap.CompressFormat.WEBP, quality, out);
++        return out.toByteArray();
++    }
++
++    private static List<Bitmap> every2nd(List<Bitmap> in) {
++        List<Bitmap> out = new ArrayList<>();
++        for (int i = 0; i < in.size(); i += 2) out.add(in.get(i));
++        return out;
++    }
++
++    private static List<Integer> doubleDurs(List<Integer> in) {
++        List<Integer> out = new ArrayList<>();
++        for (int i = 0; i < in.size(); i += 2) {
++            int d = in.get(i) + (i + 1 < in.size() ? in.get(i + 1) : in.get(i));
++            out.add(d);
++        }
++        return out;
++    }
++}
+diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=local.properties' /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/StickerPackListActivity.java /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/StickerPackListActivity.java
+--- /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/StickerPackListActivity.java	2026-11-23 20:45:26.000000000 +0200
++++ /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/StickerPackListActivity.java	2026-11-23 21:25:00.358837158 +0200
+@@ -34,6 +34,8 @@
+     protected void onCreate(Bundle savedInstanceState) {
+         super.onCreate(savedInstanceState);
+         setContentView(R.layout.activity_sticker_pack_list);
++        findViewById(R.id.open_import_button).setOnClickListener(
++                v -> startActivity(new android.content.Intent(this, ImportActivity.class)));
+         packRecyclerView = findViewById(R.id.sticker_pack_list);
+         stickerPackList = getIntent().getParcelableArrayListExtra(EXTRA_STICKER_PACK_LIST_DATA);
+         showStickerPackList(stickerPackList);
+@@ -46,6 +48,17 @@
+     @Override
+     protected void onResume() {
+         super.onResume();
++        // Pick up packs imported since the list was last shown.
++        new Thread(() -> {
++            try {
++                final ArrayList<StickerPack> updated = StickerPackLoader.fetchStickerPacks(this);
++                runOnUiThread(() -> {
++                    stickerPackList = updated;
++                    showStickerPackList(updated);
++                });
++            } catch (Exception ignored) {
++            }
++        }).start();
+         whiteListCheckAsyncTask = new WhiteListCheckAsyncTask(this);
+         whiteListCheckAsyncTask.execute(stickerPackList.toArray(new StickerPack[0]));
+     }
+diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=local.properties' /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/TelegramApi.java /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/TelegramApi.java
+--- /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/TelegramApi.java	1970-01-01 02:00:00.000000000 +0200
++++ /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/TelegramApi.java	2026-11-23 21:23:22.881927477 +0200
+@@ -0,0 +1,58 @@
++package com.example.samplestickerapp;
++
++import android.net.Uri;
++import java.io.*;
++import java.net.HttpURLConnection;
++import java.net.URL;
++import org.json.JSONArray;
++import org.json.JSONObject;
++
++/** Minimal Telegram Bot API client. Token comes only from the user's in-app entry. */
++public class TelegramApi {
++    private final String token;
++    public TelegramApi(String token) { this.token = token; }
++
++    private static String get(String url) throws IOException {
++        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
++        c.setConnectTimeout(15000); c.setReadTimeout(30000);
++        InputStream in = c.getResponseCode() == 200 ? c.getInputStream() : c.getErrorStream();
++        ByteArrayOutputStream out = new ByteArrayOutputStream();
++        byte[] buf = new byte[8192]; int n;
++        while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
++        in.close(); c.disconnect();
++        return out.toString("UTF-8");
++    }
++
++    /** Connect button: returns bot username on success, throws with Telegram's error description otherwise. */
++    public String getMe() throws Exception {
++        JSONObject r = new JSONObject(get("https://api.telegram.org/bot" + token + "/getMe"));
++        if (!r.getBoolean("ok")) throw new IOException(r.optString("description", "invalid token"));
++        return r.getJSONObject("result").getString("username");
++    }
++
++    /** @return JSONArray of sticker objects: emoji, is_animated, is_video, file_id */
++    public JSONArray getStickerSet(String shortName) throws Exception {
++        JSONObject r = new JSONObject(get("https://api.telegram.org/bot" + token
++                + "/getStickerSet?name=" + Uri.encode(shortName)));
++        if (!r.getBoolean("ok")) throw new IOException(r.optString("description", "set not found"));
++        return r.getJSONObject("result").getJSONArray("stickers");
++    }
++
++    public String getFilePath(String fileId) throws Exception {
++        JSONObject r = new JSONObject(get("https://api.telegram.org/bot" + token
++                + "/getFile?file_id=" + Uri.encode(fileId)));
++        if (!r.getBoolean("ok")) throw new IOException(r.optString("description", "file not found"));
++        return r.getJSONObject("result").getString("file_path");
++    }
++
++    public void downloadFile(String filePath, File dest) throws IOException {
++        HttpURLConnection c = (HttpURLConnection) new URL(
++                "https://api.telegram.org/file/bot" + token + "/" + filePath).openConnection();
++        c.setConnectTimeout(15000); c.setReadTimeout(60000);
++        InputStream in = c.getInputStream();
++        FileOutputStream out = new FileOutputStream(dest);
++        byte[] buf = new byte[16384]; int n;
++        while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
++        out.close(); in.close(); c.disconnect();
++    }
++}
+diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=local.properties' /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/TgsConverter.java /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/TgsConverter.java
+--- /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/TgsConverter.java	1970-01-01 02:00:00.000000000 +0200
++++ /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/TgsConverter.java	2026-11-23 21:24:23.858498257 +0200
+@@ -0,0 +1,105 @@
++package com.example.samplestickerapp;
++
++import android.graphics.Bitmap;
++import android.graphics.Canvas;
++import android.os.Handler;
++import android.os.Looper;
++
++import com.airbnb.lottie.LottieComposition;
++import com.airbnb.lottie.LottieCompositionFactory;
++import com.airbnb.lottie.LottieDrawable;
++
++import java.io.ByteArrayOutputStream;
++import java.io.File;
++import java.io.FileInputStream;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.concurrent.CountDownLatch;
++import java.util.concurrent.TimeUnit;
++import java.util.zip.GZIPInputStream;
++
++/**
++ * TGS (gzipped Lottie) -> animated WebP via lottie-android rendering +
++ * AnimatedWebpMuxer. Lottie parsing runs on the main thread internally.
++ */
++public class TgsConverter {
++
++    public static byte[] convertTgs(File in) throws Exception {
++        String json = gunzip(in);
++        LottieComposition comp = parseOnMainThread(json);
++        int fps = Math.max(1, Math.round(comp.getFrameRate()));
++        float durFrames = comp.getEndFrame() - comp.getStartFrame();
++        int totalFrames = Math.max(1, Math.round(durFrames));
++        // Cap rendered frames at 90; sample evenly if longer.
++        int step = 1;
++        while (totalFrames / step > 90) step++;
++        List<Bitmap> frames = new ArrayList<>();
++        List<Integer> durs = new ArrayList<>();
++        LottieDrawable d = new LottieDrawable();
++        d.setComposition(comp);
++        d.setBounds(0, 0, StickerConverter.CANVAS, StickerConverter.CANVAS);
++        int frameDurMs = 1000 / fps * step;
++        for (int f = 0; f < totalFrames; f += step) {
++            d.setProgress((float) f / Math.max(1, totalFrames - 1));
++            Bitmap bmp = Bitmap.createBitmap(StickerConverter.CANVAS, StickerConverter.CANVAS, Bitmap.Config.ARGB_8888);
++            Canvas c = new Canvas(bmp);
++            d.draw(c);
++            frames.add(bmp);
++            durs.add(Math.max(10, frameDurMs));
++        }
++        int[] qualities = {80, 60, 40, 25, 15};
++        for (int q : qualities) {
++            List<byte[]> webps = new ArrayList<>();
++            for (Bitmap b : frames) webps.add(StickerConverter.compress(b, q));
++            byte[] muxed = AnimatedWebpMuxer.mux(webps, durs, StickerConverter.CANVAS, StickerConverter.CANVAS);
++            if (muxed.length <= StickerConverter.MAX_BYTES) return muxed;
++        }
++        // halve frames and retry
++        List<Bitmap> half = new ArrayList<>();
++        List<Integer> dd = new ArrayList<>();
++        for (int i = 0; i < frames.size(); i += 2) {
++            half.add(frames.get(i));
++            dd.add(durs.get(i) * 2);
++        }
++        List<byte[]> webps = new ArrayList<>();
++        for (Bitmap b : half) webps.add(StickerConverter.compress(b, 15));
++        byte[] muxed = AnimatedWebpMuxer.mux(webps, dd, StickerConverter.CANVAS, StickerConverter.CANVAS);
++        if (muxed.length <= StickerConverter.MAX_BYTES) return muxed;
++        throw new IllegalStateException("tgs cannot fit under 500KB");
++    }
++
++    public static Bitmap renderFirstFrame(File in) throws Exception {
++        String json = gunzip(in);
++        LottieComposition comp = parseOnMainThread(json);
++        LottieDrawable d = new LottieDrawable();
++        d.setComposition(comp);
++        d.setBounds(0, 0, 96, 96);
++        d.setProgress(0f);
++        Bitmap bmp = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888);
++        d.draw(new Canvas(bmp));
++        return bmp;
++    }
++
++    private static LottieComposition parseOnMainThread(final String json) throws Exception {
++        final CountDownLatch latch = new CountDownLatch(1);
++        final LottieComposition[] result = new LottieComposition[1];
++        final Throwable[] error = new Throwable[1];
++        new Handler(Looper.getMainLooper()).post(() ->
++                LottieCompositionFactory.fromJsonString(json, null)
++                        .addListener(c -> { result[0] = c; latch.countDown(); })
++                        .addFailureListener(t -> { error[0] = t; latch.countDown(); }));
++        if (!latch.await(30, TimeUnit.SECONDS)) throw new IllegalStateException("lottie parse timeout");
++        if (error[0] != null) throw new IllegalStateException("lottie parse failed: " + error[0].getMessage());
++        return result[0];
++    }
++
++    private static String gunzip(File in) throws Exception {
++        GZIPInputStream gz = new GZIPInputStream(new FileInputStream(in));
++        ByteArrayOutputStream out = new ByteArrayOutputStream();
++        byte[] buf = new byte[8192];
++        int n;
++        while ((n = gz.read(buf)) != -1) out.write(buf, 0, n);
++        gz.close();
++        return out.toString("UTF-8");
++    }
++}
+diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=local.properties' /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/TokenStore.java /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/TokenStore.java
+--- /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/TokenStore.java	1970-01-01 02:00:00.000000000 +0200
++++ /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/TokenStore.java	2026-11-23 21:23:22.989928507 +0200
+@@ -0,0 +1,90 @@
++package com.example.samplestickerapp;
++
++import android.content.Context;
++import android.content.SharedPreferences;
++import android.os.Build;
++import android.security.keystore.KeyGenParameterSpec;
++import android.security.keystore.KeyProperties;
++import android.util.Base64;
++
++import java.nio.ByteBuffer;
++import java.security.KeyStore;
++
++import javax.crypto.Cipher;
++import javax.crypto.KeyGenerator;
++import javax.crypto.SecretKey;
++import javax.crypto.spec.GCMParameterSpec;
++
++/**
++ * Stores the user's Telegram bot token.
++ * API 23+: AES/GCM with a key in AndroidKeyStore, ciphertext in private SharedPreferences.
++ * API < 23: session-only (in memory); never written to disk in plaintext.
++ */
++public class TokenStore {
++    private static final String PREFS = "tg_import";
++    private static final String KEY_TOKEN = "tok";
++    private static final String KEY_ALIAS = "tg_token_key";
++    private static String sessionToken; // used on API < 23, and as a fast cache
++
++    public static void save(Context ctx, String token) {
++        sessionToken = token;
++        if (Build.VERSION.SDK_INT >= 23) {
++            try {
++                KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
++                ks.load(null);
++                if (!ks.containsAlias(KEY_ALIAS)) {
++                    KeyGenerator kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
++                    kg.init(new KeyGenParameterSpec.Builder(KEY_ALIAS,
++                            KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
++                            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
++                            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
++                            .build());
++                    kg.generateKey();
++                }
++                Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
++                cipher.init(Cipher.ENCRYPT_MODE, ((KeyStore.SecretKeyEntry) ks.getEntry(KEY_ALIAS, null)).getSecretKey());
++                byte[] ct = cipher.doFinal(token.getBytes("UTF-8"));
++                byte[] iv = cipher.getIV();
++                ByteBuffer bb = ByteBuffer.allocate(iv.length + ct.length);
++                bb.put(iv).put(ct);
++                prefs(ctx).edit().putString(KEY_TOKEN, Base64.encodeToString(bb.array(), Base64.NO_WRAP)).apply();
++            } catch (Exception e) {
++                // Keystore failure: keep token session-only rather than storing plaintext.
++            }
++        }
++    }
++
++    public static String get(Context ctx) {
++        if (sessionToken != null) return sessionToken;
++        if (Build.VERSION.SDK_INT >= 23) {
++            try {
++                String b64 = prefs(ctx).getString(KEY_TOKEN, null);
++                if (b64 == null) return null;
++                ByteBuffer bb = ByteBuffer.wrap(Base64.decode(b64, Base64.NO_WRAP));
++                byte[] iv = new byte[12];
++                bb.get(iv);
++                byte[] ct = new byte[bb.remaining()];
++                bb.get(ct);
++                KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
++                ks.load(null);
++                SecretKey key = ((KeyStore.SecretKeyEntry) ks.getEntry(KEY_ALIAS, null)).getSecretKey();
++                Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
++                cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, iv));
++                sessionToken = new String(cipher.doFinal(ct), "UTF-8");
++                return sessionToken;
++            } catch (Exception e) {
++                return null;
++            }
++        }
++        return null;
++    }
++
++    public static void clear(Context ctx) {
++        sessionToken = null;
++        prefs(ctx).edit().remove(KEY_TOKEN).apply();
++    }
++
++    private static SharedPreferences prefs(Context ctx) {
++        return ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
++    }
++}
+diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=local.properties' /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/WebmDecoder.java /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/WebmDecoder.java
+--- /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/WebmDecoder.java	1970-01-01 02:00:00.000000000 +0200
++++ /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/WebmDecoder.java	2026-11-23 21:41:50.271707939 +0200
+@@ -0,0 +1,204 @@
++package com.example.samplestickerapp;
++
++import android.graphics.Bitmap;
++import android.media.Image;
++import android.media.MediaCodec;
++import android.media.MediaFormat;
++import android.os.Build;
++
++import java.io.File;
++import java.nio.ByteBuffer;
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * Decodes Telegram video stickers (VP8/VP9 in webm) to ARGB frames, WITH alpha.
++ * Route: pure-Java WebmDemuxer extracts color + BlockAdditional alpha samples;
++ * two MediaCodec decoders run in lockstep; the alpha decoder's luma plane becomes
++ * the alpha channel. Opaque path only when the file carries no alpha stream.
++ * Requires API 21+ (webm/VP9 reliably 24+; caller guards and messages).
++ */
++public class WebmDecoder {
++    public static class Result {
++        public final List<Bitmap> frames = new ArrayList<>();
++        public final List<Integer> durationsMs = new ArrayList<>();
++        public boolean hasAlpha; // true when frames carry real transparency
++    }
++
++    public static Result decode(File webm, int maxFrames) throws Exception {
++        if (Build.VERSION.SDK_INT < 21) throw new UnsupportedOperationException("animated import needs Android 5.0+");
++        WebmDemuxer.Result dm = WebmDemuxer.demux(webm);
++        if (dm.frames.isEmpty()) throw new IllegalArgumentException("no frames in webm");
++        boolean anyAlpha = dm.sawBlockAdditions;
++        if (anyAlpha) {
++            for (WebmDemuxer.Frame f : dm.frames) {
++                if (f.alpha == null) {
++                    throw new IllegalStateException("webm has an alpha stream but a frame is missing its alpha sample; refusing to flatten");
++                }
++            }
++        }
++
++        String mime = dm.codecId.equals("V_VP9") ? "video/x-vnd.on2.vp9" : "video/x-vnd.on2.vp8";
++        int limit = Math.min(dm.frames.size(), maxFrames);
++
++        MediaCodec colorCodec = MediaCodec.createDecoderByType(mime);
++        MediaCodec alphaCodec = anyAlpha ? MediaCodec.createDecoderByType(mime) : null;
++        MediaFormat format = MediaFormat.createVideoFormat(mime, Math.max(16, dm.width), Math.max(16, dm.height));
++        colorCodec.configure(format, null, null, 0);
++        colorCodec.start();
++        if (alphaCodec != null) {
++            alphaCodec.configure(format, null, null, 0);
++            alphaCodec.start();
++        }
++
++        Result result = new Result();
++        result.hasAlpha = anyAlpha;
++        try {
++            int submitted = 0, produced = 0;
++            boolean eosFed = false;
++            List<Bitmap> colorOut = new ArrayList<>();
++            List<Bitmap> alphaOut = new ArrayList<>();
++            long lastProgress = System.currentTimeMillis();
++            while (produced < limit) {
++                boolean progressed = false;
++                if (submitted < limit && colorOut.size() < 4 && alphaOut.size() < 4) {
++                    WebmDemuxer.Frame fr = dm.frames.get(submitted);
++                    feed(colorCodec, fr.color, fr.timecodeMs * 1000);
++                    if (alphaCodec != null) feed(alphaCodec, fr.alpha, fr.timecodeMs * 1000);
++                    submitted++;
++                    progressed = true;
++                } else if (submitted >= limit && !eosFed) {
++                    feedEos(colorCodec);
++                    if (alphaCodec != null) feedEos(alphaCodec);
++                    eosFed = true;
++                    progressed = true;
++                }
++                Bitmap c = drainOne(colorCodec, 5000);
++                if (c != null) { colorOut.add(c); progressed = true; }
++                if (alphaCodec != null) {
++                    Bitmap a = drainOne(alphaCodec, 5000);
++                    if (a != null) { alphaOut.add(a); progressed = true; }
++                    while (!colorOut.isEmpty() && !alphaOut.isEmpty()) {
++                        result.frames.add(mergeAlpha(colorOut.remove(0), alphaOut.remove(0)));
++                        produced++;
++                    }
++                } else {
++                    while (!colorOut.isEmpty()) {
++                        result.frames.add(colorOut.remove(0));
++                        produced++;
++                    }
++                }
++                if (progressed) lastProgress = System.currentTimeMillis();
++                else if (System.currentTimeMillis() - lastProgress > 30000) {
++                    throw new IllegalStateException("decoder stalled after " + produced + " frames");
++                }
++            }
++        } finally {
++            try { colorCodec.stop(); colorCodec.release(); } catch (Exception ignored) {}
++            if (alphaCodec != null) {
++                try { alphaCodec.stop(); alphaCodec.release(); } catch (Exception ignored) {}
++            }
++        }
++
++        // Durations from demuxed timecodes.
++        for (int i = 0; i < result.frames.size(); i++) {
++            long dur;
++            if (i + 1 < result.frames.size()) {
++                dur = dm.frames.get(i + 1).timecodeMs - dm.frames.get(i).timecodeMs;
++            } else {
++                dur = result.frames.size() > 1
++                        ? dm.frames.get(1).timecodeMs - dm.frames.get(0).timecodeMs : 40;
++            }
++            result.durationsMs.add((int) Math.max(10, dur));
++        }
++        if (result.frames.isEmpty()) throw new IllegalStateException("decoder produced no frames");
++        return result;
++    }
++
++    private static void feed(MediaCodec codec, byte[] data, long ptsUs) throws Exception {
++        long deadline = System.currentTimeMillis() + 20000;
++        while (true) {
++            int inIdx = codec.dequeueInputBuffer(1000);
++            if (inIdx >= 0) {
++                ByteBuffer buf = codec.getInputBuffer(inIdx);
++                buf.clear();
++                buf.put(data);
++                codec.queueInputBuffer(inIdx, 0, data.length, ptsUs, 0);
++                return;
++            }
++            if (System.currentTimeMillis() > deadline) throw new IllegalStateException("decoder input starved");
++        }
++    }
++
++    private static void feedEos(MediaCodec codec) {
++        try {
++            int inIdx = codec.dequeueInputBuffer(2000);
++            if (inIdx >= 0) codec.queueInputBuffer(inIdx, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
++        } catch (Exception ignored) {}
++    }
++
++    /** Dequeues one output frame as a bitmap, or null if none ready within timeoutUs. */
++    private static Bitmap drainOne(MediaCodec codec, long timeoutUs) {
++        MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
++        int outIdx = codec.dequeueOutputBuffer(info, timeoutUs);
++        if (outIdx < 0) return null;
++        Bitmap bmp = null;
++        try {
++            if (info.size > 0) {
++                Image image = codec.getOutputImage(outIdx);
++                if (image != null) {
++                    bmp = yuvToBitmap(image);
++                    image.close();
++                }
++            }
++        } finally {
++            codec.releaseOutputBuffer(outIdx, false);
++        }
++        return bmp;
++    }
++
++    /** Replaces color bitmap's alpha channel with alpha bitmap's luma. */
++    private static Bitmap mergeAlpha(Bitmap color, Bitmap alphaPlane) {
++        int w = Math.min(color.getWidth(), alphaPlane.getWidth());
++        int h = Math.min(color.getHeight(), alphaPlane.getHeight());
++        int[] cpx = new int[w * h];
++        int[] apx = new int[w * h];
++        color.getPixels(cpx, 0, w, 0, 0, w, h);
++        alphaPlane.getPixels(apx, 0, w, 0, 0, w, h);
++        for (int i = 0; i < cpx.length; i++) {
++            int a = apx[i] & 0xff; // luma of the alpha sample
++            cpx[i] = (a << 24) | (cpx[i] & 0x00ffffff);
++        }
++        return Bitmap.createBitmap(cpx, w, h, Bitmap.Config.ARGB_8888);
++    }
++
++    /** YUV_420_888 -> ARGB bitmap (semi-planar or planar). Alpha channel = 255. */
++    private static Bitmap yuvToBitmap(Image image) {
++        int w = image.getWidth(), h = image.getHeight();
++        int[] argb = new int[w * h];
++        Image.Plane[] planes = image.getPlanes();
++        ByteBuffer yBuf = planes[0].getBuffer();
++        ByteBuffer uBuf = planes[1].getBuffer();
++        ByteBuffer vBuf = planes[2].getBuffer();
++        int yStride = planes[0].getRowStride(), yPix = planes[0].getPixelStride();
++        int uStride = planes[1].getRowStride(), uPix = planes[1].getPixelStride();
++        int vStride = planes[2].getRowStride(), vPix = planes[2].getPixelStride();
++        for (int row = 0; row < h; row++) {
++            for (int col = 0; col < w; col++) {
++                int y = yBuf.get(row * yStride + col * yPix) & 0xff;
++                int u = uBuf.get((row / 2) * uStride + (col / 2) * uPix) & 0xff;
++                int v = vBuf.get((row / 2) * vStride + (col / 2) * vPix) & 0xff;
++                int yy = (y - 16) < 0 ? 0 : (y - 16) * 255 / 219;
++                int uu = u - 128, vv = v - 128;
++                int r = yy + (int) (1.402f * vv);
++                int g = yy - (int) (0.344f * uu + 0.714f * vv);
++                int b = yy + (int) (1.772f * uu);
++                r = r < 0 ? 0 : Math.min(r, 255);
++                g = g < 0 ? 0 : Math.min(g, 255);
++                b = b < 0 ? 0 : Math.min(b, 255);
++                argb[row * w + col] = 0xff000000 | (r << 16) | (g << 8) | b;
++            }
++        }
++        return Bitmap.createBitmap(argb, w, h, Bitmap.Config.ARGB_8888);
++    }
++}
+diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=local.properties' /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/WebmDemuxer.java /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/WebmDemuxer.java
+--- /tmp/pristine/Android/app/src/main/java/com/example/samplestickerapp/WebmDemuxer.java	1970-01-01 02:00:00.000000000 +0200
++++ /tmp/wasample/Android/app/src/main/java/com/example/samplestickerapp/WebmDemuxer.java	2026-11-23 21:50:14.060615885 +0200
+@@ -0,0 +1,296 @@
++package com.example.samplestickerapp;
++
++import java.io.ByteArrayOutputStream;
++import java.io.File;
++import java.io.FileInputStream;
++import java.io.InputStream;
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * Minimal WebM (EBML) demuxer for Telegram video stickers.
++ * Extracts per-frame color samples AND the BlockAdditional alpha stream
++ * (BlockAddID=1) so a second decoder can reconstruct transparency.
++ * Fails clearly (throws) on features it does not support (lacing, unknown layout),
++ * never silently drops alpha.
++ */
++public class WebmDemuxer {
++
++    public static class Frame {
++        public byte[] color;
++        public byte[] alpha; // null when the frame carries no BlockAdditional alpha
++        public long timecodeMs;
++    }
++
++    public static class Result {
++        public String codecId;   // "V_VP8" or "V_VP9"
++        public int width;
++        public int height;
++        public long timestampScaleNs = 1000000L; // Segment Info TimestampScale; default 1ms
++        public boolean sawBlockAdditions; // file has an alpha stream at all
++        public final List<Frame> frames = new ArrayList<>();
++    }
++
++    private final byte[] d;
++    private int pos;
++
++    private WebmDemuxer(byte[] d) { this.d = d; }
++
++    public static Result demux(File f) throws Exception {
++        ByteArrayOutputStream bos = new ByteArrayOutputStream();
++        try (InputStream in = new FileInputStream(f)) {
++            byte[] buf = new byte[65536];
++            int n;
++            while ((n = in.read(buf)) != -1) bos.write(buf, 0, n);
++        }
++        WebmDemuxer dm = new WebmDemuxer(bos.toByteArray());
++        return dm.run();
++    }
++
++    private Result run() throws Exception {
++        Result r = new Result();
++        long id = readId();
++        if (id != 0x1A45DFA3L) throw new IllegalArgumentException("not a webm/EBML file");
++        skipElement(); // EBML header
++        id = readId();
++        if (id != 0x18538067L) throw new IllegalArgumentException("no Segment");
++        long segEnd = readSizeEnd();
++        while (pos < segEnd && pos < d.length) {
++            long eid = readId();
++            long end = readSizeEnd();
++            if (eid == 0x1654AE6BL) { // Tracks
++                parseTracks(r, end);
++            } else if (eid == 0x1549A966L) { // Info
++                parseInfo(r, end);
++            } else if (eid == 0x1F43B675L) { // Cluster
++                parseCluster(r, end);
++            }
++            pos = (int) Math.min(end, d.length);
++        }
++        if (r.codecId == null) throw new IllegalArgumentException("no video track found");
++        for (Frame fr : r.frames) {
++            fr.timecodeMs = ticksToMs(r, fr.timecodeMs);
++        }
++        return r;
++    }
++
++    private void parseInfo(Result r, long end) throws Exception {
++        while (pos < end) {
++            long eid = readId();
++            long eend = readSizeEnd();
++            if (eid == 0x2AD7B1L) { // TimestampScale (ns per tick)
++                long scale = readUint((int) (eend - pos));
++                if (scale <= 0) throw new IllegalArgumentException("invalid TimestampScale: " + scale);
++                r.timestampScaleNs = scale;
++            }
++            pos = (int) Math.min(eend, d.length);
++        }
++    }
++
++    private void parseTracks(Result r, long end) throws Exception {
++        while (pos < end) {
++            long eid = readId();
++            long eend = readSizeEnd();
++            if (eid == 0xAEL) { // TrackEntry
++                parseTrackEntry(r, eend);
++            }
++            pos = (int) Math.min(eend, d.length);
++        }
++    }
++
++    private void parseTrackEntry(Result r, long end) throws Exception {
++        boolean isVideo = false;
++        String codec = null;
++        int w = 0, h = 0;
++        while (pos < end) {
++            long eid = readId();
++            long eend = readSizeEnd();
++            if (eid == 0x83L) { // TrackType
++                isVideo = readUint((int) (eend - pos)) == 1;
++            } else if (eid == 0x86L) { // CodecID
++                codec = readString((int) (eend - pos));
++            } else if (eid == 0xE0L) { // Video
++                long vpos = pos;
++                while (vpos < eend) {
++                    int save = pos;
++                    pos = (int) vpos;
++                    long vid = readId();
++                    long vend = readSizeEnd();
++                    if (vid == 0xB0L) w = (int) readUint((int) (vend - pos));
++                    else if (vid == 0xBAL) h = (int) readUint((int) (vend - pos));
++                    vpos = vend;
++                    pos = (int) Math.min(vend, d.length);
++                    if (vpos >= eend) { pos = save; break; }
++                }
++            }
++            pos = (int) Math.min(eend, d.length);
++        }
++        if (isVideo && codec != null && (codec.equals("V_VP8") || codec.equals("V_VP9")) && r.codecId == null) {
++            r.codecId = codec;
++            r.width = w;
++            r.height = h;
++        }
++    }
++
++    private void parseCluster(Result r, long end) throws Exception {
++        long clusterTime = 0;
++        List<Object[]> pendingGroups = new ArrayList<>(); // BlockGroup parts
++        while (pos < end) {
++            long eid = readId();
++            long eend = readSizeEnd();
++            if (eid == 0xE7L) { // Timestamp
++                clusterTime = readUint((int) (eend - pos));
++            } else if (eid == 0xA3L) { // SimpleBlock
++                Frame fr = parseBlock((int) (eend - pos));
++                fr.timecodeMs = clusterTime + fr.timecodeMs; // ticks; normalized to ms after full parse
++                r.frames.add(fr);
++            } else if (eid == 0xA0L) { // BlockGroup
++                Frame fr = parseBlockGroup(r, eend);
++                if (fr != null) {
++                    fr.timecodeMs = clusterTime + fr.timecodeMs; // ticks
++                    r.frames.add(fr);
++                }
++            }
++            pos = (int) Math.min(eend, d.length);
++        }
++    }
++
++    private Frame parseBlockGroup(Result r, long end) throws Exception {
++        Frame fr = null;
++        while (pos < end) {
++            long eid = readId();
++            long eend = readSizeEnd();
++            if (eid == 0xA1L) { // Block
++                fr = parseBlock((int) (eend - pos));
++            } else if (eid == 0x75A1L) { // BlockAdditions
++                byte[] alpha = parseBlockAdditions(eend);
++                if (alpha != null) {
++                    r.sawBlockAdditions = true;
++                    if (fr != null) fr.alpha = alpha;
++                }
++            }
++            pos = (int) Math.min(eend, d.length);
++        }
++        return fr;
++    }
++
++    private byte[] parseBlockAdditions(long end) throws Exception {
++        while (pos < end) {
++            long eid = readId();
++            long eend = readSizeEnd();
++            if (eid == 0xA6L) { // BlockMore
++                long addId = -1;
++                byte[] payload = null;
++                while (pos < eend) {
++                    long mid = readId();
++                    long mend = readSizeEnd();
++                    if (mid == 0xEEL) addId = readUint((int) (mend - pos)); // BlockAddID
++                    else if (mid == 0xA5L) payload = readBytes((int) (mend - pos)); // BlockAdditional
++                    pos = (int) Math.min(mend, d.length);
++                }
++                if (addId == 1 && payload != null) return payload;
++            }
++            pos = (int) Math.min(eend, d.length);
++        }
++        return null;
++    }
++
++    /** Parses a Block/SimpleBlock body: track vint, int16 timecode, flags, single frame (no lacing). */
++    private Frame parseBlock(int len) throws Exception {
++        int start = pos;
++        readVintValue(); // track number
++        need(3);
++        int tc = (d[pos] << 8) | (d[pos + 1] & 0xff); // signed int16, big-endian
++        pos += 2;
++        int flags = d[pos] & 0xff;
++        pos++;
++        int lacing = (flags >> 1) & 0x03;
++        if (lacing != 0) {
++            throw new UnsupportedOperationException("laced webm blocks are not supported (lacing=" + lacing + ")");
++        }
++        Frame fr = new Frame();
++        fr.timecodeMs = (short) tc;
++        fr.color = readBytes(start + len - pos);
++        return fr;
++    }
++
++    private static long ticksToMs(Result r, long ticks) {
++        return ticks * r.timestampScaleNs / 1000000L;
++    }
++
++    // ---- EBML primitives ----
++
++    private void need(int n) {
++        if (n < 0 || pos + n > d.length) {
++            throw new IllegalArgumentException("truncated EBML: need " + n + " bytes at " + pos + " of " + d.length);
++        }
++    }
++
++    private long readId() {
++        need(1);
++        int first = d[pos] & 0xff;
++        int len = first >= 0x80 ? 1 : first >= 0x40 ? 2 : first >= 0x20 ? 3 : 4;
++        long id = 0;
++        need(len);
++        for (int i = 0; i < len; i++) id = (id << 8) | (d[pos + i] & 0xff);
++        pos += len;
++        return id;
++    }
++
++    /** Reads element size (vint, marker stripped); returns absolute end position. */
++    private long readSizeEnd() {
++        need(1);
++        int first = d[pos] & 0xff;
++        int len = first >= 0x80 ? 1 : first >= 0x40 ? 2 : first >= 0x20 ? 3 : first >= 0x10 ? 4
++                : first >= 0x08 ? 5 : first >= 0x04 ? 6 : first >= 0x02 ? 7 : 8;
++        need(len);
++        long size = first & (0xff >> len);
++        for (int i = 1; i < len; i++) size = (size << 8) | (d[pos + i] & 0xff);
++        pos += len;
++        long allOnes = (1L << (7 * len)) - 1;
++        if (size == allOnes) return d.length; // unknown size -> to EOF
++        long end = pos + size;
++        if (end > d.length) {
++            throw new IllegalArgumentException("truncated EBML: element extends past EOF (" + end + " > " + d.length + ")");
++        }
++        return end;
++    }
++
++    private void skipElement() {
++        long end = readSizeEnd();
++        pos = (int) Math.min(end, d.length);
++    }
++
++    private long readVintValue() {
++        need(1);
++        int first = d[pos] & 0xff;
++        int len = first >= 0x80 ? 1 : first >= 0x40 ? 2 : first >= 0x20 ? 3 : first >= 0x10 ? 4
++                : first >= 0x08 ? 5 : first >= 0x04 ? 6 : first >= 0x02 ? 7 : 8;
++        need(len);
++        long v = first & (0xff >> len);
++        for (int i = 1; i < len; i++) v = (v << 8) | (d[pos + i] & 0xff);
++        pos += len;
++        return v;
++    }
++
++    private long readUint(int len) {
++        need(len);
++        long v = 0;
++        for (int i = 0; i < len; i++) v = (v << 8) | (d[pos + i] & 0xff);
++        return v;
++    }
++
++    private String readString(int len) {
++        need(len);
++        String s = new String(d, pos, len);
++        return s;
++    }
++
++    private byte[] readBytes(int len) {
++        need(len);
++        byte[] b = new byte[len];
++        System.arraycopy(d, pos, b, 0, len);
++        pos += len;
++        return b;
++    }
++}
+diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=local.properties' /tmp/pristine/Android/app/src/main/res/layout/activity_import.xml /tmp/wasample/Android/app/src/main/res/layout/activity_import.xml
+--- /tmp/pristine/Android/app/src/main/res/layout/activity_import.xml	1970-01-01 02:00:00.000000000 +0200
++++ /tmp/wasample/Android/app/src/main/res/layout/activity_import.xml	2026-11-23 21:50:03.244510138 +0200
+@@ -0,0 +1,81 @@
++<?xml version="1.0" encoding="utf-8"?>
++<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
++    xmlns:app="http://schemas.android.com/apk/res-auto"
++    android:layout_width="match_parent"
++    android:layout_height="match_parent"
++    android:fillViewport="true">
++
++    <LinearLayout
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:orientation="vertical"
++        android:padding="16dp">
++
++        <TextView
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:text="@string/import_token_label"
++            android:textStyle="bold" />
++
++        <EditText
++            android:id="@+id/token_input"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:hint="@string/import_token_hint"
++            android:inputType="textPassword"
++            android:autofillHints=""
++            android:importantForAccessibility="yes" />
++
++        <Button
++            android:id="@+id/connect_button"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:text="@string/import_connect"
++            android:textColor="@android:color/white"
++            app:backgroundTint="#075E54" />
++
++        <TextView
++            android:id="@+id/token_status"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:paddingTop="4dp"
++            android:paddingBottom="12dp" />
++
++        <TextView
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:text="@string/import_link_label"
++            android:textStyle="bold" />
++
++        <EditText
++            android:id="@+id/link_input"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:hint="@string/import_link_hint"
++            android:inputType="textUri"
++            android:autofillHints=""
++            android:importantForAccessibility="yes" />
++
++        <Button
++            android:id="@+id/import_button"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:text="@string/import_start"
++            android:textColor="@android:color/white"
++            app:backgroundTint="#075E54" />
++
++        <ProgressBar
++            android:id="@+id/import_progress"
++            style="?android:attr/progressBarStyleHorizontal"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:visibility="gone" />
++
++        <TextView
++            android:id="@+id/import_status"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:paddingTop="8dp"
++            android:textIsSelectable="true" />
++    </LinearLayout>
++</ScrollView>
+diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=local.properties' /tmp/pristine/Android/app/src/main/res/layout/activity_sticker_pack_list.xml /tmp/wasample/Android/app/src/main/res/layout/activity_sticker_pack_list.xml
+--- /tmp/pristine/Android/app/src/main/res/layout/activity_sticker_pack_list.xml	2026-11-23 20:45:26.000000000 +0200
++++ /tmp/wasample/Android/app/src/main/res/layout/activity_sticker_pack_list.xml	2026-11-23 22:09:02.831779845 +0200
+@@ -1,11 +1,27 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
++<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    xmlns:app="http://schemas.android.com/apk/res-auto"
+     xmlns:tools="http://schemas.android.com/tools"
+     android:layout_width="match_parent"
+     android:layout_height="match_parent"
++    android:orientation="vertical"
+     tools:context=".StickerPackListActivity"
+     tools:showIn="@layout/activity_sticker_pack_list">
+ 
++    <Button
++        android:id="@+id/open_import_button"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:layout_margin="8dp"
++        android:text="@string/open_import"
++        android:textColor="@android:color/white"
++        app:backgroundTint="#075E54" />
++
++    <FrameLayout
++        android:layout_width="match_parent"
++        android:layout_height="0dp"
++        android:layout_weight="1">
++
+     <TextView
+         android:id="@+id/error_message"
+         android:layout_width="wrap_content"
+@@ -19,4 +35,5 @@
+         android:layout_width="match_parent"
+         android:layout_height="match_parent" />
+ 
+-</FrameLayout>
++    </FrameLayout>
++</LinearLayout>
+diff -ruN '--exclude=build' '--exclude=.gradle' '--exclude=.idea' '--exclude=local.properties' /tmp/pristine/Android/app/src/main/res/values/strings.xml /tmp/wasample/Android/app/src/main/res/values/strings.xml
+--- /tmp/pristine/Android/app/src/main/res/values/strings.xml	2026-11-23 20:46:02.000000000 +0200
++++ /tmp/wasample/Android/app/src/main/res/values/strings.xml	2026-11-23 21:24:44.722689776 +0200
+@@ -42,4 +42,25 @@
+     <string name="sticker_pack_animation_indicator" tools:ignore="MissingTranslation">Animated sticker pack</string>
+     <!-- text we display at the end of sticker pack details page showing that users can tap sticker to see bigger version -->
+     <string name="sticker_pack_details_tap_to_preview" tools:ignore="MissingTranslation">Tap to preview sticker</string>
++    <string name="import_title">Import from Telegram</string>
++    <string name="import_token_label">Telegram bot token (from @BotFather)</string>
++    <string name="import_token_hint">123456:ABC-DEF…</string>
++    <string name="import_connect">Connect</string>
++    <string name="import_connecting">Connecting…</string>
++    <string name="import_connected">Connected as @%1$s</string>
++    <string name="import_connect_failed">Connection failed: %1$s</string>
++    <string name="import_token_saved">Token saved on this device</string>
++    <string name="import_token_empty">Paste your bot token first</string>
++    <string name="import_link_label">Telegram sticker pack link</string>
++    <string name="import_link_hint">https://t.me/addstickers/pack_name</string>
++    <string name="import_start">Import pack</string>
++    <string name="import_need_token">Connect your bot token first</string>
++    <string name="import_bad_link">Not a valid sticker pack link</string>
++    <string name="import_fetching_set">Fetching set %1$s…</string>
++    <string name="import_found">Found %1$d stickers</string>
++    <string name="import_dl_progress">Downloaded %1$d/%2$d</string>
++    <string name="import_cv_progress">Converted %1$d/%2$d</string>
++    <string name="import_done">Imported %1$d stickers in %2$d pack(s). Back on the list, tap the pack and choose Add to WhatsApp.</string>
++    <string name="import_failed">Import failed: %1$s</string>
++    <string name="open_import">Import from Telegram</string>
+ </resources>
