@@ -27,9 +27,9 @@ jobs:
           # (3-chunk-NKNNN_* and 37-nknnnchunk-*); normalize to canonical names
           for f in *; do
             case "$f" in
-              *NKNNN_pack1.part*) mv "$f" "chunk-NKNNN_pack1.${f##*.}" ;;
-              *NKNNN_pack2.part*) mv "$f" "chunk-NKNNN_pack2.${f##*.}" ;;
-              *NKNNN_pack3.part*) mv "$f" "chunk-NKNNN_pack3.${f##*.}" ;;
+              *pack1.part*) mv "$f" "chunk-NKNNN_pack1.${f##*.}" ;;
+              *pack2.part*) mv "$f" "chunk-NKNNN_pack2.${f##*.}" ;;
+              *pack3.part*) mv "$f" "chunk-NKNNN_pack3.${f##*.}" ;;
               *baseline-meta.zip)  mv "$f" baseline-meta.zip ;;
             esac
           done
