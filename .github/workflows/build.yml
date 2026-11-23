@@ -1,0 +1,79 @@
+name: build-combined
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-30 build-tools;30.0.3'
+      - name: Fetch exact baseline assets from draft release and verify checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p ci-assets && cd ci-assets
+          gh release download v0.1.0-baseline --repo "$GITHUB_REPOSITORY" --pattern '*chunk-*' --pattern '*baseline-meta.zip' --clobber
+          # GitHub counter-prefixes duplicate upload names in TWO styles
+          # (3-chunk-NKNNN_* and 37-nknnnchunk-*); normalize to canonical names
+          for f in *; do
+            case "$f" in
+              *NKNNN_pack1.part*) mv "$f" "chunk-NKNNN_pack1.${f##*.}" ;;
+              *NKNNN_pack2.part*) mv "$f" "chunk-NKNNN_pack2.${f##*.}" ;;
+              *NKNNN_pack3.part*) mv "$f" "chunk-NKNNN_pack3.${f##*.}" ;;
+              *baseline-meta.zip)  mv "$f" baseline-meta.zip ;;
+            esac
+          done
+          ls -la
+          sha256sum -c ../ci/chunks-sha256.txt
+          cat chunk-NKNNN_pack1.part* > NKNNN_pack1.zip
+          cat chunk-NKNNN_pack2.part* > NKNNN_pack2.zip
+          cat chunk-NKNNN_pack3.part* > NKNNN_pack3.zip
+          sha256sum -c ../ci/packzip-sha256.txt
+      - name: Clone pinned upstream sample and apply config patch
+        run: |
+          git clone https://github.com/WhatsApp/stickers upstream
+          cd upstream && git checkout 06144a1f6077bbb346e1230032fc4e0bce996d03
+          git apply ../ci/sample-config.patch
+          git apply ../ci/combined-app.patch
+      - name: Place exact converted assets
+        run: |
+          A=upstream/Android/app/src/main/assets
+          rm -rf "$A/1" "$A/2" "$A/3"
+          mkdir -p "$A/1" "$A/2" "$A/3"
+          unzip -q -o ci-assets/NKNNN_pack1.zip -d "$A/1"
+          unzip -q -o ci-assets/NKNNN_pack2.zip -d "$A/2"
+          unzip -q -o ci-assets/NKNNN_pack3.zip -d "$A/3"
+          unzip -q -o ci-assets/baseline-meta.zip -d "$A"
+          ls "$A/1" | wc -l && ls "$A/2" | wc -l && ls "$A/3" | wc -l
+      - name: Build debug APK
+        working-directory: upstream/Android
+        run: |
+          printf 'sdk.dir=%s\nignoreApplicationIdCheck=true\n' "$ANDROID_HOME" > local.properties
+          printf '\norg.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8\n' >> gradle.properties
+          ./gradlew assembleDebug --no-daemon
+      - name: Verify APK contents (75 animated 512x512 webp, size cap)
+        run: |
+          pip install pillow
+          python3 ci/verify_apk.py upstream/Android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Checksum and upload artifact
+        run: sha256sum upstream/Android/app/build/outputs/apk/debug/app-debug.apk | tee apk-sha256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nknnn-combined-apk
+          path: |
+            upstream/Android/app/build/outputs/apk/debug/app-debug.apk
+            apk-sha256.txt
+      - name: Publish APK to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload v0.1.0-baseline upstream/Android/app/build/outputs/apk/debug/app-debug.apk#NKNNN-Stickers-combined.apk apk-sha256.txt --repo "$GITHUB_REPOSITORY" --clobber
