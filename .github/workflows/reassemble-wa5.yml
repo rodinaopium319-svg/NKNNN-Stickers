@@ -1,0 +1,28 @@
+name: reassemble-wa5
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  reassemble:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download chunk assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release download v1.0-gecko144-arm --repo rodinaopium319-svg/nknnn-stickers --pattern 'wa5-gecko144.apk.part*' --dir chunks --clobber
+          ls -la chunks
+      - name: Concatenate and verify hash and size
+        run: |
+          set -euo pipefail
+          cat chunks/wa5-gecko144.apk.part0 chunks/wa5-gecko144.apk.part1 chunks/wa5-gecko144.apk.part2 chunks/wa5-gecko144.apk.part3 chunks/wa5-gecko144.apk.part4 > WA5-Gecko144-ARM-1.0-0144e4eb.apk
+          echo "0144e4ebc8452bac724796752f151dea3b63be7eac38cf2a1c1b0a8bc0c3a050  WA5-Gecko144-ARM-1.0-0144e4eb.apk" | sha256sum -c -
+          test "$(stat -c '%s' WA5-Gecko144-ARM-1.0-0144e4eb.apk)" = "84586278"
+      - name: Upload combined APK asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release upload v1.0-gecko144-arm WA5-Gecko144-ARM-1.0-0144e4eb.apk --repo rodinaopium319-svg/nknnn-stickers --clobber
