@@ -3,14 +3,15 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
 jobs:
   publish:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - name: Download exact draft chunk assets and verify hashes
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           DRAFT_ID=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft==true) | select(.name=="NKNNN Stickers Combined v0.2.0 (experimental)") | .id' | head -n1)
@@ -27,14 +28,10 @@ jobs:
           test "$(stat -c%s NKNNN-Stickers-combined.apk)" = "32263173"
           echo '9041e360df891413e8a9ad708f6f1480772a8c10d3e5bb7f0b2d6355c30efdf4  NKNNN-Stickers-combined.apk' | sha256sum -c -
       - name: Publish prerelease with the exact reviewed APK
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           gh release create v0.2.0-combined --prerelease --title 'NKNNN Stickers Combined v0.2.0 (experimental)' --notes 'Experimental combined build: 75 bundled animated stickers (3 packs) plus self-service Telegram pack import with your own bot token, export to WhatsApp and WhatsApp Business. Package com.nknnn.stickers.combined installs alongside v0.1.0-baseline, no uninstall needed. sha256: 9041e360df891413e8a9ad708f6f1480772a8c10d3e5bb7f0b2d6355c30efdf4' NKNNN-Stickers-combined.apk
       - name: Re-download published asset and verify hash
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           mkdir verify
