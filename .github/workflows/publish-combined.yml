@@ -1,0 +1,42 @@
+name: publish-combined
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download exact draft chunk assets and verify hashes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          DRAFT_ID=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft==true) | select(.name=="NKNNN Stickers Combined v0.2.0 (experimental)") | .id' | head -n1)
+          test -n "$DRAFT_ID"
+          gh api "repos/$GITHUB_REPOSITORY/releases/$DRAFT_ID/assets" --jq '.[] | [.name,.id] | @tsv' > assets.tsv
+          A0=$(awk '$1=="1-nknnn-apk-part00"{print $2}' assets.tsv)
+          A1=$(awk '$1=="2-nknnn-apk-part01"{print $2}' assets.tsv)
+          test -n "$A0" && test -n "$A1"
+          gh api "repos/$GITHUB_REPOSITORY/releases/assets/$A0" -H 'Accept: application/octet-stream' > part00
+          gh api "repos/$GITHUB_REPOSITORY/releases/assets/$A1" -H 'Accept: application/octet-stream' > part01
+          echo 'cefba0b31320ba58c31b50fa689fb862a312701fbfc75a06adb5cbaae776b29c  part00' | sha256sum -c -
+          echo 'd898bd3f9dc088fe5439fe52dca61234791bf13e3dce85625e69e109ccfa5ebe  part01' | sha256sum -c -
+          cat part00 part01 > NKNNN-Stickers-combined.apk
+          test "$(stat -c%s NKNNN-Stickers-combined.apk)" = "32263173"
+          echo '9041e360df891413e8a9ad708f6f1480772a8c10d3e5bb7f0b2d6355c30efdf4  NKNNN-Stickers-combined.apk' | sha256sum -c -
+      - name: Publish prerelease with the exact reviewed APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create v0.2.0-combined --prerelease --title 'NKNNN Stickers Combined v0.2.0 (experimental)' --notes 'Experimental combined build: 75 bundled animated stickers (3 packs) plus self-service Telegram pack import with your own bot token, export to WhatsApp and WhatsApp Business. Package com.nknnn.stickers.combined installs alongside v0.1.0-baseline, no uninstall needed. sha256: 9041e360df891413e8a9ad708f6f1480772a8c10d3e5bb7f0b2d6355c30efdf4' NKNNN-Stickers-combined.apk
+      - name: Re-download published asset and verify hash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir verify
+          gh release download v0.2.0-combined --pattern 'NKNNN-Stickers-combined.apk' --dir verify --clobber
+          echo '9041e360df891413e8a9ad708f6f1480772a8c10d3e5bb7f0b2d6355c30efdf4  verify/NKNNN-Stickers-combined.apk' | sha256sum -c -
